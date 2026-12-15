@@ -1,5 +1,44 @@
 const fs = require("fs");
 
+function parseEntry(entry) {
+  const uriString = entry.content?.uri || "";
+  const fallbackName = (entry.content?.name || "").trim();
+  let appName = fallbackName;
+  let username = fallbackName;
+
+  try {
+    const url = new URL(uriString);
+    const label = decodeURIComponent(url.pathname.replace(/^\/+/, "")).trim();
+    const colonIdx = label.indexOf(":");
+    const labelIssuer = colonIdx !== -1 ? label.slice(0, colonIdx).trim() : "";
+    const labelAccount =
+      colonIdx !== -1 ? label.slice(colonIdx + 1).trim() : label;
+    const issuerParam = (url.searchParams.get("issuer") || "").trim();
+
+    // Some exports repeat "Issuer:account" in the issuer param.
+    const issuer =
+      labelIssuer && issuerParam === label
+        ? labelIssuer
+        : issuerParam || labelIssuer;
+
+    appName = issuer || fallbackName;
+    username = labelAccount || fallbackName;
+  } catch (e) {
+    console.warn(`[Warning] Could not parse URI for ID: ${entry.id}`);
+  }
+
+  return {
+    favorite: false,
+    id: entry.id,
+    login: {
+      totp: uriString,
+      username,
+    },
+    name: appName,
+    type: 1,
+  };
+}
+
 function convertFile() {
   const inputFile = "proton-codes.json";
   const outputFile = "converted.json";
@@ -10,29 +49,7 @@ function convertFile() {
 
     const convertedData = {
       encrypted: false,
-      items: sourceData.entries.map((entry) => {
-        const uriString = entry.content.uri;
-        let username = "";
-
-        try {
-          const url = new URL(uriString);
-          const label = decodeURIComponent(url.pathname.replace(/^\//, ""));
-          username = entry.content.name;
-        } catch (e) {
-          console.warn(`[Warning] Could not parse URI for ID: ${entry.id}`);
-        }
-
-        return {
-          favorite: false,
-          id: entry.id,
-          login: {
-            totp: uriString,
-            username: username,
-          },
-          name: entry.content.name,
-          type: 1,
-        };
-      }),
+      items: sourceData.entries.map(parseEntry),
     };
 
     fs.writeFileSync(
@@ -54,4 +71,8 @@ function convertFile() {
   }
 }
 
-convertFile();
+if (require.main === module) {
+  convertFile();
+}
+
+module.exports = { parseEntry };
